@@ -3,6 +3,9 @@
 This is a simple lua library to put the terminal in raw mode. It is needed in
 order to develop in-terminal editors, TUIs, etc.
 
+Built packages for linux, windows and mac can be found in [lua static
+battery](http://github.com/pocomane/lua_static_battery).
+
 # Build
 
 There is no actual build system. You can compile it with gcc using:
