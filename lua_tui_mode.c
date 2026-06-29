@@ -163,6 +163,17 @@ static int get_terminal_geometry_(lua_State *L){
   return 2;
 }
 
+static int get_byte_from_terminal_(lua_State *L){
+  char buf[2] = {0};
+  int n = fread(buf, sizeof(char), 1, stdin);
+  if (n == 0) {
+    lua_pushnil(L);
+  } else {
+    lua_pushstring(L, buf);
+  }
+  return 1;
+}
+
 #endif // POSIX
 
 #ifdef WINDOWS
@@ -185,6 +196,12 @@ static int get_terminal_geometry_(lua_State *L){
   return 2;
 }
 
+static int get_byte_from_terminal_(lua_State *L){
+  lua_pushnil(L);
+  lua_pushstring(L, "not implemented");
+  return 2;
+}
+
 #endif // WINDOWS
 
 int luaopen_lua_tui_mode(lua_State *L) {
@@ -199,6 +216,9 @@ int luaopen_lua_tui_mode(lua_State *L) {
 
   lua_pushcfunction(L, get_terminal_geometry_);
   set_table_field(L, "get_terminal_geometry");
+
+  lua_pushcfunction(L, get_byte_from_terminal_);
+  set_table_field(L, "get_byte_from_terminal");
 
   return 1;
 }
