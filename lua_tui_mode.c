@@ -126,7 +126,103 @@ static void exitfunc() {
 
 #ifdef WINDOWS
 
-// TODO : implement !
+// TODO : quick and dirt implementation. CLEAN UP !
+
+#include <stdio.h>
+#include <windows.h>
+
+static HANDLE hIn;
+static HANDLE hOut;
+static DWORD  orig_in_mode;
+static DWORD  orig_out_mode;
+
+static void le_die(const char* s) {
+  fprintf(stderr, "%s failed (error %lu)\n", s, GetLastError());
+  exit(1);
+}
+
+static void init_handles(void) {
+  static int done = 0;
+  if (!done) {
+    hIn  = GetStdHandle(STD_INPUT_HANDLE);
+    hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!GetConsoleMode(hIn,  &orig_in_mode))  le_die("GetConsoleMode(in)");
+    if (!GetConsoleMode(hOut, &orig_out_mode)) le_die("GetConsoleMode(out)");
+    done = 1;
+  }
+}
+
+static void rawmode(int val) { // val != 0,1 => only get
+  static int raw = 0;
+  init_handles();
+  if (raw == 1 && val == 0) {
+    SetConsoleMode(hIn,  orig_in_mode);
+    SetConsoleMode(hOut, orig_out_mode);
+  } else if (raw == 0 && val == 1) {
+    DWORD in_mode  = (orig_in_mode  & ~(ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT | ENABLE_PROCESSED_INPUT))
+                     | ENABLE_VIRTUAL_TERMINAL_INPUT;
+    DWORD out_mode = orig_out_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING | DISABLE_NEWLINE_AUTO_RETURN;
+    if (!SetConsoleMode(hIn,  in_mode))  le_die("SetConsoleMode(in)");
+    if (!SetConsoleMode(hOut, out_mode)) le_die("SetConsoleMode(out)");
+  }
+  if (val == 0 || val == 1)
+    raw = val;
+}
+
+static void get_terminal_geometry(unsigned int* w, unsigned int* h) {
+  init_handles();
+  CONSOLE_SCREEN_BUFFER_INFO csbi;
+  if (!GetConsoleScreenBufferInfo(hOut, &csbi)) le_die("GetConsoleScreenBufferInfo");
+  *w = csbi.srWindow.Right  - csbi.srWindow.Left + 1;
+  *h = csbi.srWindow.Bottom - csbi.srWindow.Top  + 1;
+}
+
+static void exitfunc();
+static int exitenable(int val) { // val != 0,1 => only get
+  static int exitset = 0;
+  static int en = 0;
+  if (!exitset) {
+    atexit(exitfunc);
+    exitset = 1;
+  }
+  if (val == 0 || val == 1)
+    en = val;
+  return en;
+}
+
+static LONG WINAPI crashhandler(EXCEPTION_POINTERS* ep) {
+  rawmode(0);
+  fprintf(stderr, "le has crashed. Exception 0x%lx\n", ep->ExceptionRecord->ExceptionCode);
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static void editormode(int val) {
+  static int edit = 0;
+  if (!edit && val) {
+    rawmode(1);
+    exitenable(1);
+    SetUnhandledExceptionFilter(crashhandler);
+  } else if (edit && !val) {
+    rawmode(0);
+    exitenable(0);
+    SetUnhandledExceptionFilter(NULL);
+  }
+  edit = val;
+}
+
+static void exitfunc() {
+  if (exitenable(-1))
+    editormode(0);
+}
+
+static int get_byte_win(void) {
+  init_handles();
+  if (WaitForSingleObject(hIn, 0) != WAIT_OBJECT_0) return -1;
+  char buf[1];
+  DWORD n = 0;
+  if (!ReadFile(hIn, buf, 1, &n, NULL) || n == 0) return -1;
+  return (unsigned char)buf[0];
+}
 
 #endif // WINDOWS
 
@@ -178,28 +274,40 @@ static int get_byte_from_terminal_(lua_State *L){
 
 #ifdef WINDOWS
 
+static int set_table_field(lua_State *L, const char * field_name){
+  lua_pushstring(L, field_name);
+  lua_insert(L, -2);
+  lua_settable(L, -3);
+  return 0;
+}
+
 static int start_editor_mode(lua_State *L){
-  lua_pushnil(L);
-  lua_pushstring(L, "not implemented");
-  return 2;
+  editormode(1);
+  return 0;
 }
 
 static int stop_editor_mode(lua_State *L){
-  lua_pushnil(L);
-  lua_pushstring(L, "not implemented");
-  return 2;
+  editormode(0);
+  return 0;
 }
 
 static int get_terminal_geometry_(lua_State *L){
-  lua_pushnil(L);
-  lua_pushstring(L, "not implemented");
+  unsigned int w, h;
+  get_terminal_geometry(&w, &h);
+  lua_pushnumber(L, w);
+  lua_pushnumber(L, h);
   return 2;
 }
 
 static int get_byte_from_terminal_(lua_State *L){
-  lua_pushnil(L);
-  lua_pushstring(L, "not implemented");
-  return 2;
+  int c = get_byte_win();
+  if (c < 0) {
+    lua_pushnil(L);
+  } else {
+    char buf[2] = { (char)c, 0 };
+    lua_pushstring(L, buf);
+  }
+  return 1;
 }
 
 #endif // WINDOWS
@@ -222,4 +330,3 @@ int luaopen_lua_tui_mode(lua_State *L) {
 
   return 1;
 }
-
